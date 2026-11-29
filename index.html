@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Запись к инструктору</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <main class="page">
+    <header class="hero">
+      <p class="eyebrow">Запись на занятие</p>
+      <h1 id="instructor-name">Выберите удобное время</h1>
+      <p class="hint">Отметьте минимум два подходящих окна. Инструктор подтвердит все или часть вариантов.</p>
+    </header>
+
+    <section class="card" aria-labelledby="duration-title">
+      <h2 id="duration-title">Длительность занятия</h2>
+      <div class="duration-options" role="radiogroup" aria-label="Длительность занятия">
+        <button class="choice is-selected" type="button" data-duration="60" aria-pressed="true">1 час</button>
+        <button class="choice" type="button" data-duration="90" aria-pressed="false">1,5 часа</button>
+        <button class="choice" type="button" data-duration="120" aria-pressed="false">2 часа</button>
+      </div>
+    </section>
+
+    <section class="card slots-card" aria-labelledby="slots-title">
+      <div class="section-heading">
+        <h2 id="slots-title">Свободные окна</h2>
+        <span id="selection-count" class="counter">Выбрано: 0</span>
+      </div>
+      <div id="loading" class="state">Загружаю расписание…</div>
+      <div id="error" class="state state-error" role="alert" hidden="hidden"></div>
+      <div id="slots" class="slots" aria-live="polite"></div>
+    </section>
+
+    <form id="booking-form" class="card form-card" novalidate="novalidate">
+      <h2>Кому отправить подтверждение</h2>
+      <label>
+        <span>Ваше имя</span>
+        <input id="client-name" name="clientName" autocomplete="name" maxlength="120" required="required" />
+      </label>
+      <label>
+        <span>Телефон</span>
+        <input id="client-phone" name="clientPhone" type="tel" autocomplete="tel" maxlength="40" placeholder="+7 900 000-00-00" required="required" />
+      </label>
+      <label class="consent">
+        <input id="consent" type="checkbox" required="required" />
+        <span>Согласна(ен) на обработку имени, телефона и выбранного времени для согласования записи.</span>
+      </label>
+      <button id="submit-button" class="primary" type="submit" disabled="disabled">Выберите минимум 2 окна</button>
+      <p id="form-status" class="form-status" role="status"></p>
+    </form>
+  </main>
+</body>
+</html>
