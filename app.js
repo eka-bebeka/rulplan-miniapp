@@ -9,7 +9,13 @@ const ENVIRONMENTS = Object.freeze({
   }),
 });
 
-const projectRef = window.location.hostname.split(".")[0];
+const HOST_PROJECTS = Object.freeze({
+  "eka-bebeka.github.io": "zszirahxtmxzqjiqekma",
+});
+
+const hostname = window.location.hostname.toLowerCase();
+const projectRef =
+  HOST_PROJECTS[hostname] || hostname.match(/^([a-z]+)\.supabase\.co$/)?.[1] || "";
 const selectedEnvironment = ENVIRONMENTS[projectRef];
 if (!selectedEnvironment) {
   throw new Error("Mini App открыта с неподдерживаемого адреса.");
@@ -18,7 +24,7 @@ if (!selectedEnvironment) {
 const CONFIG = Object.freeze({
   environment: selectedEnvironment.environment,
   projectRef,
-  apiBase: `${window.location.origin}/functions/v1`,
+  apiBase: `https://${projectRef}.supabase.co/functions/v1`,
   publishableKey: selectedEnvironment.publishableKey,
   policyVersion: "release-2026-11-29",
   horizonDays: 21,
