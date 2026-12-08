@@ -7,15 +7,20 @@
   <title>Запись к инструктору</title>
   <link rel="stylesheet" href="./styles.css" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script type="module" src="./app.js"></script>
+  <script type="module" src="./app.js?v=20261208"></script>
 </head>
 <body>
   <main class="page">
     <header class="hero">
       <p class="eyebrow">Запись на занятие</p>
       <h1 id="instructor-name">Выберите удобное время</h1>
-      <p class="hint">Отметьте минимум два подходящих окна. Инструктор подтвердит все или часть вариантов.</p>
+      <p class="hint">Выберите одно или несколько подходящих окон. Инструктор подтвердит доступное время.</p>
     </header>
+
+    <section id="instructor-picker" class="card" aria-labelledby="instructor-picker-title" hidden="hidden">
+      <h2 id="instructor-picker-title">Инструктор</h2>
+      <div id="instructor-options" class="duration-options" role="group" aria-label="Инструктор"></div>
+    </section>
 
     <section class="card" aria-labelledby="duration-title">
       <h2 id="duration-title">Длительность занятия</h2>
@@ -50,7 +55,7 @@
         <input id="consent" type="checkbox" required="required" />
         <span>Согласна(ен) на обработку имени, телефона и выбранного времени для согласования записи.</span>
       </label>
-      <button id="submit-button" class="primary" type="submit" disabled="disabled">Выберите минимум 2 окна</button>
+      <button id="submit-button" class="primary" type="submit" disabled="disabled">Выберите время</button>
       <p id="form-status" class="form-status" role="status"></p>
     </form>
   </main>

@@ -36,6 +36,8 @@ telegram?.expand();
 
 const elements = {
   instructorName: document.querySelector("#instructor-name"),
+  instructorPicker: document.querySelector("#instructor-picker"),
+  instructorOptions: document.querySelector("#instructor-options"),
   loading: document.querySelector("#loading"),
   error: document.querySelector("#error"),
   slots: document.querySelector("#slots"),
@@ -51,12 +53,16 @@ const elements = {
 
 const search = new URLSearchParams(window.location.search);
 const rawSlug = search.get("slug") || telegram?.initDataUnsafe?.start_param || "";
-const slug = /^[a-z0-9][a-z0-9-]{2,47}$/.test(rawSlug) ? rawSlug : "";
+const linkedSlug = /^[a-z0-9][a-z0-9-]{2,47}$/.test(rawSlug) ? rawSlug : "";
+let slug = linkedSlug;
 let durationMinutes = 60;
 let timezone = "Europe/Moscow";
 let selected = new Set();
 let currentSlots = [];
-let submitted = false;
+let instructorOptions = [];
+let availabilityRequestId = 0;
+let availabilityController;
+let isSubmitting = false;
 
 const telegramUser = telegram?.initDataUnsafe?.user;
 if (telegramUser) {
@@ -105,10 +111,53 @@ function clearError() {
 function updateSelectionUi() {
   const size = selected.size;
   elements.count.textContent = `Выбрано: ${size}`;
-  elements.submit.disabled = submitted || size < 2;
-  elements.submit.textContent = size < 2
-    ? "Выберите минимум 2 окна"
-    : `Отправить ${size} ${size < 5 ? "варианта" : "вариантов"}`;
+  elements.submit.disabled = isSubmitting || size < 1;
+  elements.submit.textContent = size < 1
+    ? "Выберите время"
+    : size === 1 ? "Отправить заявку" : `Отправить ${size} ${size < 5 ? "варианта" : "вариантов"}`;
+}
+
+function setSwitchControlsDisabled(disabled) {
+  elements.durationButtons.forEach((button) => { button.disabled = disabled; });
+  elements.instructorOptions
+    ?.querySelectorAll("button")
+    .forEach((button) => { button.disabled = disabled; });
+}
+
+function validSlug(value) {
+  return typeof value === "string" && /^[a-z0-9][a-z0-9-]{2,47}$/.test(value);
+}
+
+function renderInstructorPicker() {
+  elements.instructorPicker.hidden = instructorOptions.length === 0;
+  elements.instructorOptions.replaceChildren();
+
+  for (const instructor of instructorOptions) {
+    const button = document.createElement("button");
+    const active = instructor.slug === slug;
+    button.type = "button";
+    button.className = "choice";
+    button.textContent = instructor.displayName;
+    button.dataset.slug = instructor.slug;
+    button.setAttribute("aria-pressed", String(active));
+    if (active) button.classList.add("is-selected");
+    button.addEventListener("click", () => selectInstructor(instructor.slug));
+    elements.instructorOptions.append(button);
+  }
+  setSwitchControlsDisabled(isSubmitting);
+}
+
+function selectInstructor(nextSlug) {
+  if (isSubmitting || !validSlug(nextSlug) || nextSlug === slug) return;
+  slug = nextSlug;
+  const instructor = instructorOptions.find((item) => item.slug === slug);
+  if (instructor) {
+    elements.instructorName.textContent = `Запись к инструктору ${instructor.displayName}`;
+  }
+  elements.status.className = "form-status";
+  elements.status.textContent = "";
+  renderInstructorPicker();
+  loadAvailability();
 }
 
 function groupSlots(slots) {
@@ -176,7 +225,7 @@ function renderSlots() {
 }
 
 function toggleSlot(button, startsAt) {
-  if (submitted) return;
+  if (isSubmitting) return;
   if (selected.has(startsAt)) {
     selected.delete(startsAt);
     button.classList.remove("is-selected");
@@ -195,47 +244,114 @@ function toggleSlot(button, startsAt) {
   telegram?.HapticFeedback?.selectionChanged();
 }
 
+async function resolveInstructor() {
+  if (!telegram?.initData) {
+    return { slug: linkedSlug, instructors: [] };
+  }
+  const response = await fetch(`${CONFIG.apiBase}/public-availability`, {
+    method: "POST",
+    headers: apiHeaders({ "X-Telegram-Init-Data": telegram.initData }),
+  });
+  const body = await responseBody(response);
+  const instructors = Array.isArray(body.instructors)
+    ? body.instructors
+      .filter((item) => validSlug(item?.slug) && typeof item?.displayName === "string")
+      .map((item) => ({ slug: item.slug, displayName: item.displayName }))
+    : [];
+  return {
+    slug: validSlug(body.slug) ? body.slug : "",
+    instructors,
+  };
+}
+
 async function loadAvailability() {
+  const requestId = ++availabilityRequestId;
+  availabilityController?.abort();
+  const controller = new AbortController();
+  availabilityController = controller;
+  const requestedSlug = slug;
+  const requestedDuration = durationMinutes;
+
   clearError();
   elements.loading.hidden = false;
   elements.slots.replaceChildren();
   selected = new Set();
+  currentSlots = [];
   updateSelectionUi();
 
-  if (!slug) {
+  if (!requestedSlug) {
+    if (instructorOptions.length > 1) {
+      elements.instructorName.textContent = "Выберите инструктора";
+    } else {
+      showError("Откройте персональную ссылку или QR-код инструктора один раз.");
+    }
     elements.loading.hidden = true;
-    showError("Не найдена ссылка инструктора. Откройте запись из его Telegram-бота.");
     return;
   }
 
   try {
     const range = dateRange();
     const query = new URLSearchParams({
-      slug,
+      slug: requestedSlug,
       from: range.from,
       to: range.to,
-      durationMinutes: String(durationMinutes),
+      durationMinutes: String(requestedDuration),
     });
     const response = await fetch(`${CONFIG.apiBase}/public-availability?${query}`, {
       headers: apiHeaders(),
+      signal: controller.signal,
     });
     const body = await responseBody(response);
+    if (requestId !== availabilityRequestId) return;
+
     timezone = body.timezone || timezone;
     currentSlots = Array.isArray(body.slots) ? body.slots : [];
-    elements.instructorName.textContent = `Запись к инструктору ${body.instructor.displayName}`;
+    const instructor = body.instructor?.displayName
+      || instructorOptions.find((item) => item.slug === requestedSlug)?.displayName;
+    elements.instructorName.textContent = instructor
+      ? `Запись к инструктору ${instructor}`
+      : "Запись к инструктору";
     renderSlots();
   } catch (error) {
+    if (requestId !== availabilityRequestId || error?.name === "AbortError") return;
     currentSlots = [];
     showError(error instanceof Error ? error.message : "Не удалось загрузить расписание");
   } finally {
+    if (requestId === availabilityRequestId) {
+      elements.loading.hidden = true;
+      availabilityController = undefined;
+    }
+  }
+}
+
+async function initialize() {
+  elements.loading.hidden = false;
+  try {
+    const context = await resolveInstructor();
+    instructorOptions = context.instructors;
+    if (!linkedSlug && instructorOptions.length > 1) {
+      slug = "";
+    } else if (!slug) {
+      slug = context.slug;
+    }
+    if (!slug && instructorOptions.length === 1) slug = instructorOptions[0].slug;
+    renderInstructorPicker();
+    if (!slug && instructorOptions.length > 1) {
+      elements.instructorName.textContent = "Выберите инструктора";
+      elements.loading.hidden = true;
+      return;
+    }
+    await loadAvailability();
+  } catch (error) {
     elements.loading.hidden = true;
+    showError(error instanceof Error ? error.message : "Не удалось определить инструктора");
   }
 }
 
 elements.durationButtons.forEach((button) => {
   button.addEventListener("click", () => {
     const nextDuration = Number(button.dataset.duration);
-    if (nextDuration === durationMinutes || submitted) return;
+    if (nextDuration === durationMinutes || isSubmitting) return;
     durationMinutes = nextDuration;
     for (const item of elements.durationButtons) {
       const active = item === button;
@@ -251,8 +367,8 @@ elements.form.addEventListener("submit", async (event) => {
   elements.status.className = "form-status";
   elements.status.textContent = "";
 
-  if (selected.size < 2) {
-    showError("Выберите минимум два подходящих окна.");
+  if (selected.size < 1) {
+    showError("Выберите подходящее время.");
     return;
   }
   if (!elements.form.reportValidity()) return;
@@ -262,7 +378,9 @@ elements.form.addEventListener("submit", async (event) => {
     return;
   }
 
-  elements.submit.disabled = true;
+  isSubmitting = true;
+  setSwitchControlsDisabled(true);
+  updateSelectionUi();
   elements.submit.textContent = "Отправляю…";
 
   try {
@@ -289,15 +407,17 @@ elements.form.addEventListener("submit", async (event) => {
       },
     );
     await responseBody(response);
-    submitted = true;
+    isSubmitting = false;
+    selected = new Set();
+    renderSlots();
+    setSwitchControlsDisabled(false);
+    updateSelectionUi();
     elements.status.classList.add("is-success");
-    elements.status.textContent = "Заявка отправлена. Инструктор подтвердит подходящие окна одним сообщением.";
-    elements.submit.textContent = "Заявка отправлена";
-    elements.form.querySelectorAll("input, button").forEach((item) => { item.disabled = true; });
-    document.querySelectorAll(".slot, .choice").forEach((item) => { item.disabled = true; });
+    elements.status.textContent = "Заявка отправлена. Можно выбрать другое время или инструктора и подать ещё одну заявку.";
     telegram?.HapticFeedback?.notificationOccurred("success");
   } catch (error) {
-    elements.submit.disabled = false;
+    isSubmitting = false;
+    setSwitchControlsDisabled(false);
     elements.status.classList.add("is-error");
     elements.status.textContent = error instanceof Error ? error.message : "Не удалось отправить заявку";
     updateSelectionUi();
@@ -306,4 +426,4 @@ elements.form.addEventListener("submit", async (event) => {
 });
 
 updateSelectionUi();
-loadAvailability();
+initialize();
