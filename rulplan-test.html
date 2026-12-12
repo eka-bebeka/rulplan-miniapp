@@ -413,9 +413,19 @@ function toggleSlot(button, startsAt) {
     selected.delete(startsAt);
     button.classList.remove("is-selected");
     button.setAttribute("aria-pressed", "false");
+    clearError();
   } else {
     if (selected.size >= 12) {
       showError("В одной заявке можно выбрать не больше 12 окон.");
+      return;
+    }
+    const start = Date.parse(startsAt);
+    const durationMs = durationMinutes * 60_000;
+    const overlaps = [...selected].some((other) =>
+      Math.abs(Date.parse(other) - start) < durationMs
+    );
+    if (overlaps) {
+      showError("Это время пересекается с выбранным. Снимите текущий выбор или выберите другое окно.");
       return;
     }
     selected.add(startsAt);
